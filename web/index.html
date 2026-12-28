@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>PixelFlow — 图像批处理</title>
-  <link rel="stylesheet" href="/style.css?v=pf1"><link rel="stylesheet" href="/table.css"><script defer src="/app.js?v=pf1"></script>
+  <link rel="stylesheet" href="/style.css?v=pf1"><link rel="stylesheet" href="/table.css"><script defer src="/app.js?v=replay1"></script><link rel="stylesheet" href="/replay.css"><script defer src="/replay.js"></script>
 </head>
 <body>
 <header class="topbar"><div class="brand"><span class="logo">▧</span><div>PixelFlow<small>BATCH IMAGE STUDIO</small></div></div><nav><button id="language" class="text-button">EN</button><button type="button" id="theme" class="text-button">深色</button><span id="systemBadge" class="service-badge">正在连接服务</span><button class="button secondary" id="historyButton">◷ 任务历史</button></nav></header>
@@ -54,19 +54,19 @@
     <div id="monitor">
       <div class="watch-head"><strong>全局任务统计</strong><span id="sampleTime">读取中…</span></div>
       <div id="metrics" class="metrics"></div>
-      <div class="watch-head"><strong>实时 Worker 监控</strong><span id="liveScope">正在获取心跳</span></div>
+      <div class="watch-head"><strong>实时 Worker 监控</strong><button id="multiReplay" class="text-button">多批次回放</button><span id="liveScope">正在获取心跳</span></div>
       <div id="workers"></div>
       <p class="watch-hint">仅列出近期有心跳的节点。等待数来自 Redis，处理数仅计已确认的任务。累计成功与失败统计当前保留的图片，成功包含超出大小目标的结果。</p>
     </div>
     <div id="emptyResults" class="empty-results"><div>▧</div><h3>你的下一批作品，从这里开始</h3><p>上传后可以查看队列进度、对比效果，以及下载处理结果。</p></div>
     <div id="batchContent" hidden><div class="batch-meta"><span>批次 <code id="batchId"></code></span><time id="batchTime"></time></div><p id="batchSizing" class="field-hint"></p><div id="batchError" class="message" hidden></div><div class="progress-row"><strong id="progressText"></strong><span id="progressPercent"></span></div><div class="progress-track"><div id="progressBar"></div></div><div id="statusCounts" class="status-counts"></div><section id="assignments" aria-labelledby="assignmentTitle">
         <div class="watch-head"><strong id="assignmentTitle">本批分工</strong><span id="workerScope"></span></div>
-        <div id="batchWorkers"></div>
+        <button id="batchReplay" class="button secondary">▷ 调度回放</button><div id="batchWorkers"></div>
         <p class="watch-hint" id="assignmentNote"></p>
       </section><div class="table-scroll"><table><thead><tr><th>图片</th><th>状态</th><th>原图</th><th>最终图片</th><th>压缩结果</th><th>节点 / 耗时</th><th>操作</th></tr></thead><tbody id="resultRows"></tbody></table></div></div>
   </section>
   <section class="panel compare-panel" id="comparison" hidden><div class="section-heading"><div><span class="step">04</span><h2>前后对比</h2></div><span id="compareName"></span></div><div class="wipe" hidden><div><img alt="处理后" id="wipeAfter"><img alt="原图" id="wipeBefore"></div><input type="range" aria-label="拖动比较原图和结果" min="0" max="100" value="50" id="wipeSlider"><small>左侧原图，右侧结果。拖动滑块对比。</small></div><div class="compare-grid"><figure><div class="preview-label">原图</div><div class="image-stage"><img id="beforeImage" alt="原图预览"></div><figcaption id="beforeMeta"></figcaption></figure><figure><div class="preview-label after-label">处理结果</div><div class="image-stage"><img id="afterImage" alt="处理结果预览"></div><figcaption id="afterMeta"></figcaption></figure></div><div class="compare-footer"><span id="sizeChange"></span><a id="singleDownload" class="button primary">↓ 下载这张图片</a></div></section>
   <footer>PixelFlow<span>图片大小按实测展示 · 单张失败不影响同批其他图片</span></footer>
 </main>
-<dialog id="historyDialog"><div class="dialog-heading"><div><div class="eyebrow">保存在数据库中的批次</div><h2>任务历史</h2></div><button id="closeHistory" class="icon-button" aria-label="关闭历史">×</button></div><div id="historyList"></div><div class="history-pager"><button id="previousHistory" class="button secondary">上一页</button><span id="historyPage"></span><button id="nextHistory" class="button secondary">下一页</button></div></dialog>
-<script src="/locale.js"></script></body></html>
+<dialog id="historyDialog"><div class="dialog-heading"><div><div class="eyebrow">保存在数据库中的批次</div><h2>任务历史</h2></div><button id="closeHistory" class="icon-button" aria-label="关闭历史">×</button></div><div class="replay-tools"><span id="selectionHint"></span><button class="button secondary" id="selectedReplay" disabled>合并回放</button></div><div id="historyList"></div><div class="history-pager"><button id="previousHistory" class="button secondary">上一页</button><span id="historyPage"></span><button id="nextHistory" class="button secondary">下一页</button></div></dialog>
+<dialog id="replay" aria-labelledby="replayTitle"></dialog><script src="/locale.js"></script></body></html>

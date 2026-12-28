@@ -13,6 +13,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.lock -r requirements-dev.txt
       - run: python -m compileall -q app scripts && node --check web/app.js && node --check web/locale.js
+      - run: node --check web/replay.js && node --test tests/replay.test.cjs
       - run: python -m pytest -q
       - run: python scripts/setup_env.py
       - run: docker compose up --build -d --wait --wait-timeout 120 nginx

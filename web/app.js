@@ -80,9 +80,9 @@ $('#parameters').addEventListener('submit',e=>{
   }
   const form=new FormData();form.append('params',JSON.stringify(params));for(const f of state.files)form.append('files',f,f.name);
   const xhr=new XMLHttpRequest();xhr.open('POST','/api/batches');xhr.timeout=180000;
-  $('#submitButton').disabled=true;message('');$('#uploadStatus').textContent='准备上传…';
+  $('#submitButton').disabled=true;$('#batchReplay').disabled=true;message('');$('#uploadStatus').textContent='准备上传…';
   xhr.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);$('#uploadStatus').textContent=p<100?`上传进度 ${p}%`:'文件已上传，正在校验并逐图入队…';}};
-  const finished=()=>{$('#submitButton').disabled=false;};
+  const finished=()=>{$('#submitButton').disabled=false;$('#batchReplay').disabled=!state.batch?.terminal;};
   xhr.onerror=()=>{finished();$('#uploadStatus').textContent='';message('连接中断。请先查看任务历史，避免重复提交同一批。');};
   xhr.ontimeout=()=>{finished();$('#uploadStatus').textContent='';message('请求超时。请先查看任务历史，确认是否已创建批次。');};
   xhr.onload=()=>{finished();let d;try{d=JSON.parse(xhr.responseText);}catch{message('上传响应异常，请查看任务历史或服务状态。');return;}if(xhr.status!==202){message(d.detail||'上传失败');$('#uploadStatus').textContent='';return;}$('#uploadStatus').textContent='批次已创建，可以继续选择下一批图片。';state.files=[];renderFiles();openBatch(d,false);$('#results').scrollIntoView({behavior:'smooth',block:'start'});};
@@ -197,6 +197,8 @@ function renderMonitor(){
 }
 
 function renderAssignments(batch){
+  $('#batchReplay').disabled=!batch.terminal || $('#submitButton').disabled;
+  $('#batchReplay').title=batch.terminal?'':'批次结束后可回放';
   const groups=new Map();
   for(const img of batch.images){
     if(!img.worker_id) continue;
@@ -252,7 +254,7 @@ async function loadHistory(){
   try{
     const d=await api('/api/batches?page='+state.historyPage);
     if(request!==historyRequest)return;
-    $('#historyList').innerHTML=d.items.length?d.items.map(b=>`<div class="batchRow"><button class="history-item" data-batch="${b.id}"><strong>${time(b.created_at)} · ${b.total} 张</strong><small>成功 ${b.succeeded} · 失败 ${b.failed} · ${esc(sizeLabel(b.params))} · ${b.params.output_format==='SOURCE'?'跟随原图':b.params.output_format}${b.params.compression==='target'?' · '+b.params.target_kb+' KB/张':''}</small><small>${esc(b.id)}</small></button><button class="removeBatch" data-remove="${b.id}">删除</button></div>`).join(''):'<p class="field-hint">还没有批次，上传后会显示在这里。</p>';$('#historyPage').textContent=`第 ${d.page} 页 / 共 ${Math.max(1,Math.ceil(d.total/20))} 页`;$('#previousHistory').disabled=d.page===1;$('#nextHistory').disabled=d.page*20>=d.total;}catch(e){if(request===historyRequest)$('#historyList').textContent=e.message;}}
+    $('#historyList').innerHTML=d.items.length?d.items.map(b=>`<div class="batchRow"><input type="checkbox" data-pick="${b.id}" aria-label="选择批次 ${b.id.slice(0,8)}" ${replaySelection.has(b.id)?'checked':''}><button class="history-item" data-batch="${b.id}"><strong>${time(b.created_at)} · ${b.total} 张 · ${priorityLabel(b.params.priority)}</strong><small>成功 ${b.succeeded} · 失败 ${b.failed} · ${esc(sizeLabel(b.params))} · ${b.params.output_format==='SOURCE'?'跟随原图':b.params.output_format}${b.params.compression==='target'?' · '+b.params.target_kb+' KB/张':''}</small><small>${esc(b.id)}</small></button><button class="text-button" data-replay="${b.id}">回放</button><button class="removeBatch" data-remove="${b.id}">删除</button></div>`).join(''):'<p class="field-hint">还没有批次，上传后会显示在这里。</p>';$('#historyPage').textContent=`第 ${d.page} 页 / 共 ${Math.max(1,Math.ceil(d.total/20))} 页`;$('#previousHistory').disabled=d.page===1;$('#nextHistory').disabled=d.page*20>=d.total;}catch(e){if(request===historyRequest)$('#historyList').textContent=e.message;}}
 $('#historyButton').addEventListener('click',()=>{state.historyPage=1;$('#historyDialog').showModal();loadHistory();});$('#closeHistory').addEventListener('click',()=>$('#historyDialog').close());
 $('#previousHistory').addEventListener('click',()=>{if(state.historyPage>1){state.historyPage--;loadHistory();}});$('#nextHistory').addEventListener('click',()=>{state.historyPage++;loadHistory();});
 $('#historyList').addEventListener('click',async e=>{const b=e.target.closest('[data-batch]');if(!b)return;try{openBatch(await api('/api/batches/'+b.dataset.batch));$('#historyDialog').close();$('#results').scrollIntoView({behavior:'smooth'});}catch(e){message(e.message);}});
@@ -282,6 +284,6 @@ $('#historyList').addEventListener('click',async e=>{
       $('#batchContent').hidden=true;$('#emptyResults').hidden=false;$('#comparison').hidden=true;
       $('#batchState').textContent='等待上传';$('#downloadZip').disabled=true;system();
     }
-    state.historyPage=1;loadHistory();
+    replaySelection.delete(id);updateReplaySelection();state.historyPage=1;loadHistory();
   } catch(err){alert(err.message);}
 });

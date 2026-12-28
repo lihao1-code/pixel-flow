@@ -1,0 +1,44 @@
+#replay{width:860px;background:white;color:#203e34;max-height:91vh}
+#replay .dialog-heading{margin-bottom:10px}
+.replay-tools,.rp-head,.rp-stats,.rp-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.replay-tools{justify-content:space-between;margin-bottom:15px;font-size:13px}
+#batchReplay{margin:10px 0}
+.batchRow input[data-pick]{width:18px;height:18px;accent-color:#16725a;flex:none}
+.batchRow .history-item small{overflow-wrap:anywhere}
+.rp-caption{color:#60766c;font-size:13px;line-height:1.65}
+.rp-stats{margin:16px 0}
+.rp-stats div{flex:1;font-size:15px;padding:12px 15px;border-radius:12px;white-space:nowrap}
+.rp-stats b{float:right;margin-left:6px}
+#replay .rp-high{background:#ffebe6;color:#a23524}
+#replay .rp-normal{background:#fff3cc;color:#80560a}
+#replay .rp-low{background:#dff3e8;color:#116345}
+#replay .rp-unknown{background:#edf1f2;color:#3a5152}
+.rp-toolbar strong,.rp-head code{margin-right:auto}
+.rp-toolbar button,.rp-toolbar select{font-size:14px;padding:7px 13px;border:1px solid #cddfd6;border-radius:9px;background:white;color:#215444;width:auto;height:auto}
+#rpPlay{background:#11654d;color:white;min-width:78px}
+#rpSeek{width:100%;height:22px;accent-color:#157759;cursor:pointer;margin:9px 0}
+#rpInfo{background:#f2f7f4;border-left:4px solid #349978;padding:12px 14px;min-height:74px;border-radius:6px;font-size:15px;overflow-wrap:anywhere}
+#rpInfo small{display:block;margin-top:6px;color:#496459}
+.rp-lanes{max-height:38vh;overflow:auto;padding:4px}
+.rp-head{margin:12px 0 8px;font-size:14px}
+.rp-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:4px}
+.rp-grid button{font-size:14px;padding:9px 0;font-weight:600;border:0;border-radius:8px}
+.rp-grid .future{opacity:.53}
+.rp-grid button:hover{opacity:1;box-shadow:inset 0 0 0 1px currentColor}
+@media(min-width:900px){
+ #replay:has(.rp-lanes section:nth-child(2)){width:1080px}
+ .rp-lanes:has(section:nth-child(2)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+ .rp-lanes:has(section:nth-child(2)) button{font-size:13px}
+}
+.rp-grid .now{outline:2px solid #215142;outline-offset:2px;opacity:1}
+html.dark #replay,html.dark #historyDialog{background:white;color-scheme:light}
+@media(max-width:650px){
+ #historyDialog,#replay{padding:14px}
+ .batchRow,.rp-toolbar,.rp-stats{gap:5px}
+ .batchRow .history-item{padding:8px}
+ .rp-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .rp-stats div{padding:8px;font-size:13px}
+ .rp-stats b{display:block;float:none;margin:0}
+ .rp-toolbar button,.rp-toolbar select{padding:6px;font-size:13px}
+ .rp-toolbar strong{width:100%}
+}
