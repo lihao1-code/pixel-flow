@@ -60,6 +60,33 @@ flowchart LR
 - 实时面板结合心跳和任务记录判断状态，历史分工按批次单独汇总。对部分临时文件读写错误，最多重试 3 次，依次等待 1、2、4 秒。
 - Redis 队列在内存中，重启可能丢失未完成任务。命名卷可保留历史和图片，但无法替代备份。这里是单机多进程部署，不提供跨主机高可用。
 
+## 三个队列同时积压时会发生什么？
+
+在 Ubuntu 上先关闭测试实例的 Worker，按低、普通、高的顺序各提交 20 张编号 PNG。确认 Redis 三个队列各有 20 个任务后，同时启动两个 Worker，转换为 WebP。按 PostgreSQL 的开始时间统计，并逐张比对 Worker 日志里的图片 ID、节点和耗时。
+
+| 前 24 张开始处理的图片 | 高 | 普通 | 低 |
+| --- | ---: | ---: | ---: |
+| 旧版 2528aaf | 20 | 4 | 0 |
+| 修复版 | 12 | 8 | 4 |
+
+本次两轮各 60 张全部成功。修复后，两个 Worker 各自前三轮都按「高、高、普通、高、普通、低」领取。3∶2∶1 描述的是三个队列持续有任务时，每个 Worker 在完整六次领取中的分配。队列变空会回退到其余队列，两个 Worker 的进度也可能不同，因此任意时间窗口和最终总数没有固定比例。[查看两轮的 120 条实测记录](docs/priority-trace.csv)。
+
+旧版改变了配置列表，RQ 3.1 实际读取的是单独保存的队列顺序。修复在每次成功取任务后更新这份顺序。升级 RQ 时请重新运行回归测试。
+
+在全新的测试目录中使用空数据库和独立端口复现。以下命令适用于 Linux，运行前确认项目名和端口未被占用。测试会写入 60 张生成图片，不要在日常实例上运行。
+
+```bash
+python3 scripts/setup_env.py
+export COMPOSE_PROJECT_NAME=pfprioritytest HTTP_PORT=18189 HTTP_BIND=127.0.0.1
+docker compose up --build -d --wait nginx
+docker compose exec -T api python -m scripts.priority_check seed
+docker compose up -d --no-deps --wait worker
+docker compose exec -T api python -m scripts.priority_check verify
+docker compose logs worker
+docker compose stop
+unset COMPOSE_PROJECT_NAME HTTP_PORT HTTP_BIND
+```
+
 ## 运行与验证
 
 ```bash

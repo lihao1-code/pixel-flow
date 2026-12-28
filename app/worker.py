@@ -12,8 +12,12 @@ class ImageWorker(Worker):
         # Rotate first choice after each dequeue. Idle queues never block work.
         self.turn = (self.turn + 1) % len(CYCLE)
         first = CYCLE[self.turn]
-        self.queues.sort(key=lambda q: (not q.name.endswith('-' + first),
-                                        PRIORITIES.index(q.name.rsplit('-', 1)[1])))
+        # RQ 3.1 passes this separate list to dequeue_any, not self.queues.
+        self._ordered_queues = sorted(
+            self.queues,
+            key=lambda q: (not q.name.endswith('-' + first),
+                           PRIORITIES.index(q.name.rsplit('-', 1)[1])),
+        )
 
     @property
     def dequeue_timeout(self):

@@ -1,6 +1,6 @@
 import errno
 from pathlib import Path
-from types import SimpleNamespace
+from redis import Redis
 import pytest
 from app import tasks, retention
 from app.worker import ImageWorker
@@ -8,15 +8,23 @@ from app.main import Parameters
 from pydantic import ValidationError
 
 
-def test_rotating_priority_under_continuous_load():
-    worker = SimpleNamespace(queues=[SimpleNamespace(name='images-'+p)
-                                      for p in ('high', 'normal', 'low')], turn=0)
+def test_rotating_priority_under_continuous_load(monkeypatch):
+    # Exercise RQ's dequeue path, not just the configured queue list.
+    worker = ImageWorker(['images-high', 'images-normal', 'images-low'],
+                         connection=Redis(), prepare_for_work=False)
+    for method in ('set_state', 'procline', 'heartbeat', 'run_maintenance_tasks'):
+        monkeypatch.setattr(worker, method, lambda *args: None)
+    monkeypatch.setattr(worker, 'get_redis_server_version', lambda: (7, 4, 0))
     turns = []
+
+    def take_first(queues, *args, **kwargs):
+        turns.append(queues[0].name.split('-')[-1])
+        return worker.job_class.create(len, args=([1],), connection=worker.connection), queues[0]
+
+    monkeypatch.setattr(worker.queue_class, 'dequeue_any', staticmethod(take_first))
     for _ in range(18):
-        turns.append(worker.queues[0].name)
-        ImageWorker.reorder_queues(worker, worker.queues[0])
-    assert [turns.count('images-'+p) for p in ('high','normal','low')] == [9,6,3]
-    assert all('images-low' in turns[i:i+6] for i in range(13))
+        worker.dequeue_job_and_maintain_ttl(timeout=None)
+    assert turns == ['high', 'high', 'normal', 'high', 'normal', 'low'] * 3
 
 
 def test_retry_only_transient(monkeypatch):
