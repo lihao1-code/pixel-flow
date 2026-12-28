@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+*.log
+*.zip
+*.py[cod]
+__pycache__/
+.venv/
+.pytest_cache/
+.local/
+wheels/*
+!wheels/.keep
+samples/
+data/
+.DS_Store
+.vscode/
+.idea/

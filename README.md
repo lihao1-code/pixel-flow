@@ -1,0 +1,87 @@
+# PixelFlow
+
+[![Checks](https://github.com/lihao1-code/pixel-flow/actions/workflows/test.yml/badge.svg)](https://github.com/lihao1-code/pixel-flow/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-286b58)](LICENSE)
+
+Self-hosted batch image processing with Docker Compose, FastAPI and Redis Queue.
+
+在本机一次处理多张 JPG、PNG 和 WebP。拖入图片，选择尺寸、水印和目标体积，随后可以关闭页面，稍后从任务历史取回结果。图片留在你部署的机器上。
+
+![上传预览与批量参数](docs/images/workspace.png)
+
+## 快速开始
+
+准备 Python 3、Docker 和支持 `--wait` 的 Compose v2，使用 Linux 容器。首次构建需要访问 Docker Hub 和 PyPI。
+
+```bash
+git clone https://github.com/lihao1-code/pixel-flow.git
+cd pixel-flow
+python3 start.py
+```
+
+Windows 可使用 `py -3 start.py`。启动脚本在首次运行时生成随机数据库密码并写入本地 `.env`，随后构建镜像、启动服务并等待健康检查。打开 [本地网页](http://127.0.0.1:8088/)。
+
+**仅供可信环境使用。** 默认只监听本机。服务没有登录和用户隔离，能访问页面的人都能查看、下载和删除历史批次。不要直接暴露到公网。已完成批次默认保留 24 小时，请及时下载。
+
+如果端口已被占用，先运行 `python3 scripts/setup_env.py`，在生成的 `.env` 中改写 `HTTP_PORT`，再运行启动脚本。已有数据库卷时请保管好原来的 `.env`。
+
+## 怎样选参数
+
+| 需求 | 设置 | 结果 |
+| --- | --- | --- |
+| 给单张图限制体积 | 保持原始尺寸，目标 200 KB，保留格式 | 原文件已达标且无需其他处理时直接保留原字节 |
+| 批量生成同长边配图 | 等比缩放，目标长边 600 px | 768×512 变为 600×400，竖图独立计算 |
+| 严格输出方图 | 自定义宽高 400×400 | 直接拉伸，原比例不同时可能变形 |
+| 给透明图加文字 | PNG 或 WebP，输入水印 | 保留透明通道，转 JPG 时透明区域会被填充 |
+
+每批最多 20 张，单图最多 10 MiB 和 2400 万像素，含表单的请求最多 100 MiB。目标体积以每张输出为准，1 KB = 1000 字节。JPG 和 WebP 在有限次数内尝试质量参数，PNG 使用无损编码。只有主动允许降低分辨率时，超出目标的图片才会进一步缩小。达不到目标仍可下载实际结果。单张坏图会显示失败原因。
+
+![处理进度与两个 Worker 的实际分工](docs/images/results.png)
+
+同宽高比图片可以拖动滑块检查细节，也可并排查看尺寸、体积和格式。页面支持深浅色切换，英文界面仍有部分中文提示。
+
+![原图与输出对比](docs/images/comparison.png)
+
+## 容器如何协作
+
+```mermaid
+flowchart LR
+  Browser[浏览器] -->|8088| N[Nginx]
+  N -->|front| A[FastAPI]
+  A -->|每张图一个任务| R[(Redis / RQ)]
+  R --> W[Worker × 2]
+  A <-->|批次与单图状态| P[(PostgreSQL)]
+  W -->|处理记录| P
+  A <-->|上传与下载| V[(images_data)]
+  W <-->|读取原图与写入结果| V
+```
+
+- Nginx 是唯一发布端口的服务。API 同时连接 front 和内部 data 网络，Worker、Redis、PostgreSQL 只连接 data。数据库使用 pg_data 卷，首次初始化执行 [建表脚本](db/init.sql)。
+- 两个 Worker 共用同一镜像。每个 Worker 轮流优先读取高、高、普通、高、普通、低队列，首选队列为空时继续尝试其他队列。运行中的任务不会被抢占，分工比例随任务耗时变化。
+- 实时面板结合心跳和任务记录判断状态，历史分工按批次单独汇总。对部分临时文件读写错误，最多重试 3 次，依次等待 1、2、4 秒。
+- Redis 队列在内存中，重启可能丢失未完成任务。命名卷可保留历史和图片，但无法替代备份。这里是单机多进程部署，不提供跨主机高可用。
+
+## 运行与验证
+
+```bash
+docker compose ps
+docker compose logs --tail 30 worker
+docker compose up -d --scale worker=3
+docker compose up -d --scale worker=2
+```
+
+在 `.env` 设置 `RETENTION_HOURS=0` 可关闭自动清理，修改后运行 `docker compose up -d`。默认周期检查已结束批次，按最后完成时间计算保留期。手动删除也会移除该批次的图片。停止服务用 `docker compose stop`，恢复用 `docker compose start`。
+
+开发测试建议在 Python 3.12 虚拟环境中运行。最后一条命令需要本机服务已启动，会创建并删除自己的测试批次。
+
+```bash
+python -m pip install -r requirements.lock -r requirements-dev.txt
+python -m pytest -q
+python scripts/generate_samples.py --count 6
+python scripts/smoke.py http://127.0.0.1:8088
+```
+
+将 samples 中的编号图片拖入网页即可复现实例。自动集成检查从 Nginx 入口分别提交三种优先级的混合批次，核对坏图隔离、输出像素、实际字节数、ZIP 内容和删除结果。详见 [测试脚本](scripts/smoke.py) 和 [持续集成配置](.github/workflows/test.yml)。
+
+## 许可
+
+项目代码使用 [MIT](LICENSE)。中文水印字体 Noto Sans CJK SC 由其权利人按 [SIL OFL 1.1](assets/FONT_LICENSE.txt) 授权，见 [字体说明](assets/NOTICE.txt)。

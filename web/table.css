@@ -1,0 +1,3 @@
+/* Large batches scroll inside the results table, retaining the single-page workbench. */
+.table-scroll{max-height:440px;overflow:auto}
+.table-scroll th{position:sticky;top:0;z-index:1}

@@ -1,0 +1,15 @@
+**
+!app/
+!app/*.py
+!nginx/
+!nginx/*
+!web/
+!web/*
+!assets/
+!assets/*
+!scripts/
+!scripts/*.py
+!requirements*
+!wheels/
+!wheels/*.whl
+!wheels/.keep
