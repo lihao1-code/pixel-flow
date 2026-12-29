@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>PixelFlow — 图像批处理</title>
-  <link rel="stylesheet" href="/replay.css?v=studio3"><link rel="stylesheet" href="/style.css?v=studio3"><link rel="stylesheet" href="/table.css"><script defer src="/app.js?v=studio3"></script><script defer src="/replay.js?v=studio3"></script>
+  <link rel="stylesheet" href="/replay.css?v=perfile1"><link rel="stylesheet" href="/style.css?v=perfile1"><link rel="stylesheet" href="/table.css"><script defer src="/app.js?v=perfile1"></script><script defer src="/replay.js?v=perfile1"></script>
 </head>
 <body>
 <header class="topbar"><div class="wrap">
@@ -27,6 +27,7 @@
  <input id="fileInput" type="file" multiple accept="image/jpeg,image/png,image/webp" hidden></div>
  <div class="limits">单张 ≤ 10 MiB · 请求 ≤ 100 MiB · 单张最多 2400 万像素</div>
  <div class="selection-heading" hidden><strong id="selectionSummary"></strong><span id="selectionSize"></span></div>
+ <div id="levelTools" hidden><span id="levelCounts" aria-live="polite"></span><button type="button" id="followDefault" class="text-button">全部跟随默认</button></div>
  <div id="fileList" class="file-list" hidden></div>
  <div class="examples"><span>没有图片？试试示例</span>
  <div><button data-scene="1" aria-label="添加示例图片 2"><img src="/scene1.svg" alt=""></button><button data-scene="2" aria-label="添加示例图片 3"><img src="/scene2.svg" alt=""></button><button data-scene="0" aria-label="添加示例图片 1"><img src="/scene0.svg" alt=""></button></div>
@@ -37,7 +38,7 @@
  <div class="pair"><div><label for="resizeMode">调整尺寸</label>
       <select id="resizeMode"><option value="original">保持原始尺寸</option><option value="target_edge">等比缩放</option><option value="stretch">自定义宽高</option></select>
       </div>
- <div><label for="priority">处理优先级</label><select id="priority"><option value="normal">普通</option><option value="high">高 · 优先处理</option><option value="low">低 · 后台处理</option></select>
+ <div><label for="priority">默认优先级</label><select id="priority"><option value="normal">普通</option><option value="high">高 · 优先处理</option><option value="low">低 · 后台处理</option></select>
       </div></div>
  <p id="originalHint" class="field-hint">仅压缩时，保留原尺寸和原格式并留空水印。</p>
       <div hidden id="edgeFields" class="dimensions">
@@ -89,4 +90,4 @@
   <footer>PixelFlow<span>图片大小按实测展示 · 单张失败不影响同批其他图片</span></footer>
 </main>
 <dialog id="historyDialog" aria-label="任务历史"><div class="dialog-heading"><div><div class="eyebrow">保存在数据库中的批次</div><h2>任务历史</h2></div><button id="closeHistory" class="icon-button" aria-label="关闭历史">×</button></div><div class="replay-tools"><span id="selectionHint"></span><button class="button secondary" id="selectedReplay" disabled>合并回放</button></div><div id="historyList"></div><div class="history-pager"><button id="previousHistory" class="button secondary">上一页</button><span id="historyPage"></span><button id="nextHistory" class="button secondary">下一页</button></div></dialog>
-<dialog id="replay" aria-labelledby="replayTitle"></dialog><script src="/locale.js?v=studio3"></script></body></html>
+<dialog id="replay" aria-labelledby="replayTitle"></dialog><script src="/locale.js?v=perfile1"></script></body></html>

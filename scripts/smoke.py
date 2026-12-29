@@ -43,4 +43,26 @@ with httpx.Client(base_url=url, timeout=30, trust_env=False) as client:
         assert client.delete(path).status_code==200
         assert client.get(path).status_code==404
         assert client.get(batch['images'][0]['result_url']).status_code==404
+    # Repeated names and a rejected image must not shift later assignments.
+    mixed = [files[0], files[-1], files[0], files[0]]
+    levels = ['low', 'high', 'high', 'normal']
+    for wrong in [levels[:-1], ['bad'] * 4]:
+        response = client.post('/api/batches', files=mixed,
+                               data={'params': json.dumps({'image_priorities': wrong})})
+        assert response.status_code == 422
+    response = client.post('/api/batches', files=mixed,
+                           data={'params': json.dumps({'image_priorities': levels})})
+    response.raise_for_status()
+    path = '/api/batches/' + response.json()['id']
+    for _ in range(120):
+        batch = client.get(path).json()
+        if batch['terminal']:
+            break
+        time.sleep(.5)
+    assert batch['terminal'] and batch['counts']['succeeded'] == 3
+    assert [im['priority'] for im in batch['images']] == levels
+    assert batch['images'][1]['status'] == 'failed' and not batch['images'][1]['worker_id']
+    with zipfile.ZipFile(io.BytesIO(client.get(path+'/download').content)) as archive:
+        assert [im['priority'] for im in json.loads(archive.read('manifest.json'))['images']] == levels
+    assert client.delete(path).status_code == 200
     print('PASS')

@@ -54,3 +54,22 @@ def test_invalid_priority_and_path():
         Parameters(priority='other')
     with pytest.raises(ValueError):
         retention.remove('../tmp')
+
+
+def test_image_routing_by_position_and_legacy_default(monkeypatch):
+    from app import main
+    from unittest.mock import MagicMock
+
+    assert main.image_priority({'priority': 'low'}, 1) == 'low'
+    params = dict(priority='low', image_priorities=['low', 'high', 'normal', 'high'])
+    queues = {level: MagicMock() for level in ('low', 'normal', 'high')}
+    redis = MagicMock()
+    monkeypatch.setattr(main, 'redis_connection', lambda: redis)
+    monkeypatch.setattr(main, 'queue', queues.__getitem__)
+    monkeypatch.setattr(main.db, 'execute', MagicMock())
+    jobs = [(str(i), main.image_priority(params, i)) for i in range(1, 5)]
+    main.enqueue_images('batch', jobs)
+    for level, ids in [('high', ['2', '4']), ('normal', ['3']), ('low', ['1'])]:
+        calls = queues[level].enqueue_call.call_args_list
+        assert [c.kwargs['job_id'] for c in calls] == ids
+    redis.pipeline.return_value.__enter__.return_value.execute.assert_called_once()

@@ -26,3 +26,12 @@ test('retain failures after start, exclude invalid uploads, never invent histori
   assert.equal(result[0].priority,'unknown');
   assert.deepEqual(replayEvents([]),[]);
 });
+
+test('a single batch can mix priorities and repeated file names',()=>{
+  const images=['low','high','normal'].map((priority,index)=>({
+    ...sample(String(index),'2026-01-01T00:00:0'+(2-index)+'Z'),
+    priority,original_name:'same.png'
+  }));
+  const result=replayEvents([{id:'batch',params:{priority:'normal'},images}]);
+  assert.deepEqual(result.map(x=>x.priority),['normal','high','low']);
+});

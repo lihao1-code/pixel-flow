@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 import shutil
 from . import retention
-from .queue import PRIORITIES
 import json
 import logging
 import os
@@ -21,15 +20,19 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError, model_validator
 from psycopg.types.json import Jsonb
 from . import config, db
-from .queue import queue, redis_connection
+from .queue import PRIORITIES, queue, redis_connection
 from .processing import inspect_image, ImageProblem, check_dimensions
 from .tasks import job_failed
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
 log = logging.getLogger('imagebatch.api')
 
+Priority = Literal['high', 'normal', 'low']
+
+
 class Parameters(BaseModel):
-    priority: Literal['high','normal','low'] = 'normal'
+    priority: Priority = 'normal'
+    image_priorities: list[Priority] | None = Field(default=None, min_length=1, max_length=config.MAX_FILES)
     compression: Literal['quality', 'target'] = 'quality'
     target_kb: int | None = Field(default=None, strict=True, ge=1, le=20000)
     allow_downscale: bool = Field(default=False, strict=True)
@@ -137,6 +140,11 @@ async def server_error(request, exc):
     batch_id = getattr(request.state, 'batch_id', None)
     if batch_id:
         try:
+            # Validated files are staged until the entire form has been read.
+            if not getattr(request.state, 'publishing', False):
+                await run_in_threadpool(db.execute,
+                    "UPDATE images SET status='failed',error=%s,finished_at=now() "
+                    "WHERE batch_id=%s AND status='pending'", ('上传中断，图片未入队', batch_id))
             await run_in_threadpool(db.execute,
                 'UPDATE batches SET upload_complete=true,error=%s WHERE id=%s',
                 ('上传处理意外中断，请查看已完成图片并重新提交未完成部分', batch_id))
@@ -157,12 +165,44 @@ def public_image(row):
     out['result_url'] = f"/api/images/{row['id']}/result" if row['status'] == 'succeeded' else None
     return out
 
+def image_priority(params, position):
+    # Upload positions start at 1. Legacy batches stored only the batch default.
+    levels = params.get('image_priorities')
+    return levels[position - 1] if levels else params.get('priority')
+
+
+def enqueue_images(batch_id, jobs):
+    if not jobs:
+        return
+    # Publish the validated images together. Workers must see the whole mix,
+    # even when the first file in the form has low priority.
+    try:
+        with redis_connection().pipeline(transaction=True) as pipe:
+            for level in PRIORITIES:
+                target = queue(level)
+                for image_id, priority in jobs:
+                    if priority == level:
+                        target.enqueue_call('app.tasks.process_image', args=(str(image_id),),
+                                            job_id=str(image_id), pipeline=pipe,
+                                            result_ttl=3600, failure_ttl=86400, on_failure=job_failed)
+            pipe.execute()
+    except Exception:
+        log.exception('batch_enqueue_failed batch_id=%s', batch_id)
+        db.execute("UPDATE images SET status='failed',error=%s,finished_at=now() "
+                   "WHERE batch_id=%s AND status='pending'", ('任务入队失败，请稍后重新提交', batch_id))
+        return
+    # A worker may already have started before the transaction reply arrived.
+    db.execute("UPDATE images SET status='queued' WHERE batch_id=%s AND status='pending'", (batch_id,))
+
+
 def batch_data(batch_id):
     batches = db.rows('SELECT * FROM batches WHERE id=%s', (batch_id,))
     if not batches:
         raise HTTPException(404, '批次不存在')
     batch = batches[0]
     records = db.rows('SELECT * FROM images WHERE batch_id=%s ORDER BY position', (batch_id,))
+    for record in records:
+        record['priority'] = image_priority(batch['params'], record['position'])
     counts = Counter(r['status'] for r in records)
     done = counts['succeeded'] + counts['failed']
     terminal = batch['upload_complete'] and (done == batch['total'] or
@@ -258,6 +298,8 @@ async def create_batch(request: Request):
             raise HTTPException(422, '每批请选择 1 至 20 张图片')
         try:
             params = Parameters.model_validate_json(str(form.get('params', '{}'))).model_dump(exclude_none=True)
+            if 'image_priorities' in params and len(params['image_priorities']) != len(files):
+                raise HTTPException(422, '单图优先级数量必须与上传图片数量一致')
             if params['compression'] == 'target':
                 params.pop('quality', None)
             if params['resize_mode'] != 'target_edge':
@@ -265,7 +307,8 @@ async def create_batch(request: Request):
         except ValidationError as exc:
             error = exc.errors()[0]
             field = next(iter(error['loc']), '')
-            hint = {'target_kb': '单张目标大小须为 1–20000 KB 的整数', 'compression': '压缩方式无效', 'width': '请填写整数宽度', 'height': '请填写整数高度',
+            hint = {'image_priorities': '每张图片的优先级必须为 high、normal 或 low',
+                    'priority': '默认优先级无效', 'target_kb': '单张目标大小须为 1–20000 KB 的整数', 'compression': '压缩方式无效', 'width': '请填写整数宽度', 'height': '请填写整数高度',
                     'resize_mode': '请选择保持原始尺寸、等比缩放或自定义宽高',
                     'long_edge': '目标长边须为 64–4096 的整数',
                     'watermark': '水印最多 40 字', 'quality': '质量范围为 1–95',
@@ -278,6 +321,7 @@ async def create_batch(request: Request):
         request.state.batch_id = str(batch_id)
         folder = config.DATA_DIR / str(batch_id) / 'originals'
         folder.mkdir(parents=True, exist_ok=True)
+        jobs = []
         for index, upload in enumerate(files, 1):
             image_id = uuid.uuid4()
             name = clean_name(upload.filename)
@@ -309,17 +353,13 @@ async def create_batch(request: Request):
                 (image_id, batch_id, index, name, status, error,
                  str(path.relative_to(config.DATA_DIR)) if not error else None,
                  meta['original_format'], meta['original_width'], meta['original_height'], size, bool(error)))
+            level = image_priority(params, index)
             if not error:
-                try:
-                    queue(params['priority']).enqueue('app.tasks.process_image', str(image_id), job_id=str(image_id),
-                                    result_ttl=3600, failure_ttl=86400, on_failure=job_failed)
-                    # A fast Worker may already have started: never overwrite its state.
-                    db.execute("UPDATE images SET status='queued' WHERE id=%s AND status='pending'", (image_id,))
-                except Exception:
-                    db.execute("""UPDATE images SET status='failed',error=%s,finished_at=now()
-                                  WHERE id=%s AND status='pending'""", ('任务入队失败，请稍后重新提交', image_id))
+                jobs.append((image_id, level))
             log.info(json.dumps(dict(event='image_submitted', batch_id=str(batch_id),
-                         image_id=str(image_id), status=status, error=error), ensure_ascii=False))
+                         image_id=str(image_id), priority=level, status=status, error=error), ensure_ascii=False))
+        request.state.publishing = True
+        await run_in_threadpool(enqueue_images, batch_id, jobs)
         db.execute('UPDATE batches SET upload_complete=true WHERE id=%s', (batch_id,))
         return await run_in_threadpool(batch_data, batch_id)
 
@@ -388,7 +428,7 @@ def download_zip(batch_id: uuid.UUID):
                 # UUID prevents name collisions and traversal inside the archive.
                 z.write(path, f"{r['position']:02d}_{r['id']}{path.suffix}")
             manifest = dict(batch_id=str(batch_id), params=data['params'],
-                images=[dict(id=r['id'], name=r['original_name'], status=r['status'], error=r['error'])
+                images=[dict(id=r['id'], name=r['original_name'], priority=r['priority'], status=r['status'], error=r['error'])
                         for r in data['images']])
             z.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2))
         archive.seek(0)

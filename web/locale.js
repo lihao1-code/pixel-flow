@@ -1,5 +1,8 @@
 // Translate interface text only. Never send content to a translation service.
 const translations = {
+  "默认优先级":"Default priority",
+  "混合优先级":"Mixed priorities",
+  "全部跟随默认":"Use default for all",
   "存储状态未知":"Storage unavailable",
   "工作台": "Studio",
   "任务监控": "Monitor",
@@ -202,7 +205,7 @@ const originals = new WeakMap();
 const languageButton = document.querySelector('#language');
 let english = localStorage.getItem('pixel-language')==='en';
 function translateText(node) {
-  if (!node.parentElement || node.parentElement.closest('#replay, #selectionHint, script,style,code,.file-name,#compareName,#resultRows td:first-child,.worker-line span,#language')) return;
+  if (!node.parentElement || node.parentElement.closest('#replay, #selectionHint, #levelCounts, .image-level, script,style,code,.file-name,#compareName,#resultRows td:first-child,.worker-line span,#language')) return;
   const source=originals.get(node) ?? node.data;
   if(!/[一-龥]/.test(source)) return;
   originals.set(node,source);

@@ -9,7 +9,7 @@ function replayEvents(batches) {
       if (!image.worker_id || !stamp || !Number.isFinite(Date.parse(stamp))) continue;
       const fraction = (stamp.match(/\.(\d+)/)?.[1] || '').padEnd(6, '0');
       const us = Date.parse(stamp) * 1000 + Number(fraction.slice(3, 6));
-      const priority = batch.params?.priority;
+      const priority = image.priority ?? batch.params?.priority;
       events.push({...image, us, batch:batch.id,
         priority:['high','normal','low'].includes(priority) ? priority : 'unknown'});
     }

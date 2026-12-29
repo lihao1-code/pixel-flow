@@ -43,7 +43,8 @@ def seed():
 def verify():
     for _ in range(240):
         rows = db.rows("""SELECT i.id, i.worker_id, i.started_at, i.status, i.duration_ms,
-                          b.params->>'priority' AS level FROM images i
+                          COALESCE(b.params->'image_priorities'->>(i.position - 1),
+                                   b.params->>'priority') AS level FROM images i
                           JOIN batches b ON b.id=i.batch_id ORDER BY i.started_at""")
         if len(rows) == 60 and all(r['status'] in ('succeeded', 'failed') for r in rows):
             break

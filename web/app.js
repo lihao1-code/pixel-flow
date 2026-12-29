@@ -9,18 +9,59 @@ function message(text,ok=false){const el=$('#message');el.hidden=!text;el.textCo
 async function api(path){const r=await fetch(path,{cache:'no-store'});let d;try{d=await r.json();}catch{throw new Error('服务器响应异常，请查看容器状态');}if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'请求失败');return d;}
 function selectFiles(list){
   const added=Array.from(list);if(state.files.length+added.length>20){message('每批最多 20 张图片，请减少后再选择。');return;}
-  state.files.push(...added);renderFiles();message('');
+  state.files.push(...added.map(file=>({file,priority:''})));renderFiles();message('');
 }
+const levels=['high','normal','low'];
+function imageSelect(entry,i){
+  const el=document.createElement('select');
+  el.className='image-level';
+  el.setAttribute('aria-label',(english?'Priority for ':'图片优先级 ')+(i+1)+' · '+entry.file.name);
+  const def=$('#priority').value;
+  el.add(new Option((english?'Auto · ':'默认 · ')+priorityLabel(def),''));
+  for(const level of levels)el.add(new Option(priorityLabel(level),level));
+  el.value=entry.priority;
+  el.dataset.level=entry.priority||def;
+  el.onchange=()=>{
+    entry.priority=el.value;
+    el.dataset.level=entry.priority||$('#priority').value;
+    levelSummary();
+  };
+  return el;
+}
+function levelSummary(){
+  const current=state.files.map(x=>x.priority||$('#priority').value);
+  $('#levelCounts').textContent=levels.map(level=>priorityLabel(level)+' '+current.filter(v=>v===level).length).join(' · ');
+  $('#followDefault').disabled=!state.files.some(x=>x.priority);
+  $('#levelTools').hidden=!state.files.length;
+}
+function refreshLevels(){
+  document.querySelectorAll('.file-item .image-level').forEach((el,i)=>el.replaceWith(imageSelect(state.files[i],i)));
+  levelSummary();
+}
+function clearLevels(){
+  for(const entry of state.files)entry.priority='';
+  refreshLevels();
+}
+$('#priority').addEventListener('change',refreshLevels);
+$('#followDefault').addEventListener('click',clearLevels);
+$('#language').addEventListener('click',refreshLevels);
+function historyLevel(params){
+  const values=new Set(params.image_priorities||[params.priority]);
+  return values.size>1?(english?'Mixed priorities':'混合优先级'):priorityLabel([...values][0]);
+}
+
 let previews=[];
 function renderFiles(){
   $('.upload-panel').classList.toggle('has-files',!!state.files.length);
   $('#clearFiles').hidden=$('.selection-heading').hidden=$('#fileList').hidden=!state.files.length;
   $('#fileCount').textContent=state.files.length+' / 20';
   previews.forEach(u=>URL.revokeObjectURL(u));
-  previews=state.files.map(f=>/^(image\/(jpeg|png|webp))$/.test(f.type)&&f.size<=10485760?URL.createObjectURL(f):'');
+  previews=state.files.map(({file:f})=>/^(image\/(jpeg|png|webp))$/.test(f.type)&&f.size<=10485760?URL.createObjectURL(f):'');
   $('#selectionSummary').textContent=state.files.length?`已选择 ${state.files.length} 张图片`:'尚未选择图片';
-  $('#selectionSize').textContent=state.files.length?`共 ${size(state.files.reduce((n,f)=>n+f.size,0))}`:'';
-  $('#fileList').innerHTML=state.files.length?state.files.map((f,i)=>`<div class="file-item">${previews[i]?`<img class="thumb" loading="lazy" src="${previews[i]}" alt="">`:`<span class="file-icon">${esc(f.name.split('.').pop().slice(0,5).toUpperCase())}</span>`}<span class="file-name" title="${esc(f.name)}">${esc(f.name)}${f.size>10485760?' · 超过单张限制':''}</span><span class="file-size">${size(f.size)}</span><button class="remove-file" data-index="${i}" aria-label="移除 ${esc(f.name)}">×</button></div>`).join(''):'<div class="selection-empty">选择图片后，在这里查看和移除文件。</div>';
+  $('#selectionSize').textContent=state.files.length?`共 ${size(state.files.reduce((n,{file})=>n+file.size,0))}`:'';
+  $('#fileList').innerHTML=state.files.length?state.files.map(({file:f},i)=>`<div class="file-item">${previews[i]?`<img class="thumb" loading="lazy" src="${previews[i]}" alt="">`:`<span class="file-icon">${esc(f.name.split('.').pop().slice(0,5).toUpperCase())}</span>`}<span class="file-name" title="${esc(f.name)}">${esc(f.name)}${f.size>10485760?' · 超过单张限制':''}</span><span class="file-size">${size(f.size)}</span><button class="remove-file" data-index="${i}" aria-label="移除 ${esc(f.name)}">×</button></div>`).join(''):'<div class="selection-empty">选择图片后，在这里查看和移除文件。</div>';
+  document.querySelectorAll('.file-item .remove-file').forEach((b,i)=>b.before(imageSelect(state.files[i],i)));
+  levelSummary();
 }
 $('#fileList').addEventListener('click',e=>{const b=e.target.closest('[data-index]');if(b){state.files.splice(Number(b.dataset.index),1);renderFiles();}});
 $('#fileInput').addEventListener('change',e=>{selectFiles(e.target.files);e.target.value='';});
@@ -70,7 +111,7 @@ for(const field of ['#targetWidth','#targetHeight']) $(field).addEventListener('
 resizeChanged();
 $('#parameters').addEventListener('submit',e=>{
   e.preventDefault();if(!state.files.length){message('请先选择至少一张图片。');$('#dropzone').focus();return;}
-  if(state.files.reduce((n,f)=>n+f.size,0)>=104857600){message('整个上传请求最多 104857.6 KB，且包含表单开销，请减少图片。');return;}
+  if(state.files.reduce((n,{file})=>n+file.size,0)>=104857600){message('整个上传请求最多 104857.6 KB，且包含表单开销，请减少图片。');return;}
   const resize_mode = $('#resizeMode').value;
   const dimensions = resize_mode === 'stretch'
     ? {width:$('#targetWidth').valueAsNumber,height:$('#targetHeight').valueAsNumber}
@@ -82,11 +123,14 @@ $('#parameters').addEventListener('submit',e=>{
     params.target_kb=$('#targetKB').valueAsNumber;
     delete params.quality;
   }
-  const form=new FormData();form.append('params',JSON.stringify(params));for(const f of state.files)form.append('files',f,f.name);
+  if(state.files.some(x=>x.priority)){
+    params.image_priorities=state.files.map(x=>x.priority||params.priority);
+  }
+  const form=new FormData();form.append('params',JSON.stringify(params));for(const {file:f} of state.files)form.append('files',f,f.name);
   const xhr=new XMLHttpRequest();xhr.open('POST','/api/batches');xhr.timeout=180000;
-  $('#submitButton').disabled=true;$('#batchReplay').disabled=true;message('');$('#uploadStatus').textContent='准备上传…';
+  $('.upload-panel').inert=true;$('#priority').disabled=$('#resetSettings').disabled=true;$('#submitButton').disabled=true;$('#batchReplay').disabled=true;message('');$('#uploadStatus').textContent='准备上传…';
   xhr.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);$('#uploadStatus').textContent=p<100?`上传进度 ${p}%`:'文件已上传，正在校验并逐图入队…';}};
-  const finished=()=>{$('#submitButton').disabled=false;$('#batchReplay').disabled=!state.batch?.terminal;};
+  const finished=()=>{$('.upload-panel').inert=false;$('#priority').disabled=$('#resetSettings').disabled=$('#submitButton').disabled=false;$('#batchReplay').disabled=!state.batch?.terminal;};
   xhr.onerror=()=>{finished();$('#uploadStatus').textContent='';message('连接中断。请先查看任务历史，避免重复提交同一批。');};
   xhr.ontimeout=()=>{finished();$('#uploadStatus').textContent='';message('请求超时。请先查看任务历史，确认是否已创建批次。');};
   xhr.onload=()=>{finished();let d;try{d=JSON.parse(xhr.responseText);}catch{message('上传响应异常，请查看任务历史或服务状态。');return;}if(xhr.status!==202){message(d.detail||'上传失败');$('#uploadStatus').textContent='';return;}$('#uploadStatus').textContent='批次已创建，可以继续选择下一批图片。';state.files=[];renderFiles();openBatch(d,false);$('#results').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});};
@@ -103,7 +147,7 @@ function applyParams(p,restore){
   $('#batchSizing').textContent = '本批参数 · '+sizeLabel(p)+(legacy?'。上方设置仅用于新上传，旧结果保持不变。':'');
   if(p.compression==='target') $('#batchSizing').textContent+=' · 每张目标 ≤ '+p.target_kb+' KB'+(p.allow_downscale?' · 允许降低分辨率':' · 不额外缩小');
   if(legacy||!restore) return;
-  $('#priority').value=p.priority||'normal';
+  if(!state.files.length)$('#priority').value=p.priority||'normal';
   sizeChosen=false;formatChosen=false;
   $('#allowDownscale').checked=false;
   $('#compression').value=p.compression||'quality';
@@ -157,7 +201,7 @@ function renderBatch(){
     $('#statusCounts').insertAdjacentHTML('beforeend','<span>成功图片合计'+(delta<0?'增加':'减少')+' '+size(Math.abs(delta))+'</span>');
   }
   $('#downloadZip').disabled=!(b.terminal&&b.counts.succeeded>0);
-  $('#resultRows').innerHTML=b.images.map(im=>`<tr><td>${esc(im.original_name)}<small>${esc(im.id.slice(0,8))}</small></td><td><span class="pill ${im.encoding?.met===false?"over-budget":im.status}">${resultState(im)}</span>${im.error?`<div class="error-detail">${esc(im.error)}</div>`:''}</td><td data-heading="${document.documentElement.lang==='en'?'Original':'原图'}">${info(im,'original')}</td><td data-heading="${document.documentElement.lang==='en'?'Output':'处理结果'}">${info(im,'result')}</td><td>${compressionResult(im)}</td><td><code>${im.worker_id?esc(im.worker_id):'—'}</code>${im.duration_ms!=null?`<small>${im.duration_ms} ms</small>`:''}</td><td class="row-actions">${im.status==='succeeded'?`<button data-preview="${im.id}">对比</button><a href="${im.result_url}?download=true">下载</a>`:'—'}</td></tr>`).join('');
+  $('#resultRows').innerHTML=b.images.map(im=>`<tr><td>${esc(im.original_name)}<small><span class="level-tag" data-level="${esc(im.priority)}">${priorityLabel(im.priority)}</span> ${esc(im.id.slice(0,8))}</small></td><td><span class="pill ${im.encoding?.met===false?"over-budget":im.status}">${resultState(im)}</span>${im.error?`<div class="error-detail">${esc(im.error)}</div>`:''}</td><td data-heading="${document.documentElement.lang==='en'?'Original':'原图'}">${info(im,'original')}</td><td data-heading="${document.documentElement.lang==='en'?'Output':'处理结果'}">${info(im,'result')}</td><td>${compressionResult(im)}</td><td><code>${im.worker_id?esc(im.worker_id):'—'}</code>${im.duration_ms!=null?`<small>${im.duration_ms} ms</small>`:''}</td><td class="row-actions">${im.status==='succeeded'?`<button data-preview="${im.id}">对比</button><a href="${im.result_url}?download=true">下载</a>`:'—'}</td></tr>`).join('');
   const chosen=b.images.find(x=>x.id===state.selected&&x.status==='succeeded')||b.images.find(x=>x.status==='succeeded');
   if(chosen)showComparison(chosen,false);else $('#comparison').hidden=true;
 }
@@ -262,7 +306,7 @@ async function loadHistory(){
   try{
     const d=await api('/api/batches?page='+state.historyPage);
     if(request!==historyRequest)return;
-    $('#historyList').innerHTML=d.items.length?d.items.map(b=>`<div class="batchRow"><input type="checkbox" data-pick="${b.id}" aria-label="选择批次 ${b.id.slice(0,8)}" ${replaySelection.has(b.id)?'checked':''}><button class="history-item" data-batch="${b.id}"><strong>${time(b.created_at)} · ${b.total} 张 · ${priorityLabel(b.params.priority)}</strong><small>成功 ${b.succeeded} · 失败 ${b.failed} · ${esc(sizeLabel(b.params))} · ${b.params.output_format==='SOURCE'?'跟随原图':b.params.output_format}${b.params.compression==='target'?' · '+b.params.target_kb+' KB/张':''}</small><small>${esc(b.id)}</small></button><button class="text-button" data-replay="${b.id}">回放</button><button class="removeBatch" data-remove="${b.id}">删除</button></div>`).join(''):'<p class="field-hint">还没有批次，上传后会显示在这里。</p>';$('#historyPage').textContent=`第 ${d.page} 页 / 共 ${Math.max(1,Math.ceil(d.total/20))} 页`;$('#previousHistory').disabled=d.page===1;$('#nextHistory').disabled=d.page*20>=d.total;}catch(e){if(request===historyRequest)$('#historyList').textContent=e.message;}}
+    $('#historyList').innerHTML=d.items.length?d.items.map(b=>`<div class="batchRow"><input type="checkbox" data-pick="${b.id}" aria-label="选择批次 ${b.id.slice(0,8)}" ${replaySelection.has(b.id)?'checked':''}><button class="history-item" data-batch="${b.id}"><strong>${time(b.created_at)} · ${b.total} 张 · ${historyLevel(b.params)}</strong><small>成功 ${b.succeeded} · 失败 ${b.failed} · ${esc(sizeLabel(b.params))} · ${b.params.output_format==='SOURCE'?'跟随原图':b.params.output_format}${b.params.compression==='target'?' · '+b.params.target_kb+' KB/张':''}</small><small>${esc(b.id)}</small></button><button class="text-button" data-replay="${b.id}">回放</button><button class="removeBatch" data-remove="${b.id}">删除</button></div>`).join(''):'<p class="field-hint">还没有批次，上传后会显示在这里。</p>';$('#historyPage').textContent=`第 ${d.page} 页 / 共 ${Math.max(1,Math.ceil(d.total/20))} 页`;$('#previousHistory').disabled=d.page===1;$('#nextHistory').disabled=d.page*20>=d.total;}catch(e){if(request===historyRequest)$('#historyList').textContent=e.message;}}
 $('#historyButton').addEventListener('click',()=>{state.historyPage=1;$('#historyDialog').showModal();loadHistory();});$('#closeHistory').addEventListener('click',()=>$('#historyDialog').close());
 $('#previousHistory').addEventListener('click',()=>{if(state.historyPage>1){state.historyPage--;loadHistory();}});$('#nextHistory').addEventListener('click',()=>{state.historyPage++;loadHistory();});
 $('#historyList').addEventListener('click',async e=>{const b=e.target.closest('[data-batch]');if(!b)return;try{openBatch(await api('/api/batches/'+b.dataset.batch));$('#historyDialog').close();$('#results').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}catch(e){message(e.message);}});
@@ -294,6 +338,7 @@ function syncSettings(){
 syncSettings();
 $('#resetSettings').onclick=()=>{
   $('#parameters').reset();
+  clearLevels();
   sizeChosen=formatChosen=false;
   resizeChanged();formatChanged();
   $('#resetSettings').focus({preventScroll:true});
