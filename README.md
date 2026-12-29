@@ -6,7 +6,11 @@ Self-hosted batch image processing with Docker Compose, FastAPI and Redis Queue.
 
 在本机一次处理多张 JPG、PNG 和 WebP。拖入图片，选择尺寸、水印和目标体积，随后可以关闭页面，稍后从任务历史取回结果。图片留在你部署的机器上。
 
-![上传预览与批量参数](docs/images/workspace.png)
+![PixelFlow 工作台](docs/images/studio.png)
+
+在上传区点击 **全部添加**，可用随附的三张示例图试用 JPG、WebP 和 PNG。示例图在浏览器中生成，点击 **开始处理** 后才会上传。选好图片后可逐张移除，点击 **重置** 只恢复处理参数。
+
+[深色模式](docs/images/dark.png) · [手机工作台](docs/images/mobile.png) · [手机队列监控](docs/images/phone-monitor.png) · [手机回放](docs/images/mobile-replay.png) · [批量参数示例](docs/images/workspace.png)
 
 ## 快速开始
 
