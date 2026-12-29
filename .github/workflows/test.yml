@@ -21,5 +21,19 @@ jobs:
       - run: docker compose up -d --no-deps --wait --wait-timeout 120 worker
       - run: docker compose exec -T api python -m scripts.priority_check verify
       - run: python scripts/smoke.py
+      - name: Idle reset with one or both workers busy
+        run: |
+          for mode in "" "--one-busy"; do
+            docker compose stop worker
+            docker compose exec -T api python -u -m scripts.idle_check $mode > idle.log 2>&1 &
+            pid=$!
+            for i in {1..100}; do
+              grep -q ARMED idle.log && break
+              sleep .1
+            done
+            docker compose start worker
+            wait "$pid" || { cat idle.log; exit 1; }
+            cat idle.log
+          done
       - if: failure()
         run: docker compose logs --tail 40

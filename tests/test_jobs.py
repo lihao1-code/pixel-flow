@@ -8,23 +8,27 @@ from app.main import Parameters
 from pydantic import ValidationError
 
 
-def test_rotating_priority_under_continuous_load(monkeypatch):
-    # Exercise RQ's dequeue path, not just the configured queue list.
-    worker = ImageWorker(['images-high', 'images-normal', 'images-low'],
-                         connection=Redis(), prepare_for_work=False)
-    for method in ('set_state', 'procline', 'heartbeat', 'run_maintenance_tasks'):
-        monkeypatch.setattr(worker, method, lambda *args: None)
-    monkeypatch.setattr(worker, 'get_redis_server_version', lambda: (7, 4, 0))
-    turns = []
+def test_worker_uses_atomic_claim_and_releases_on_error(monkeypatch):
+    from unittest.mock import MagicMock
+    from rq import Worker
+    from app import scheduling, worker as module
 
-    def take_first(queues, *args, **kwargs):
-        turns.append(queues[0].name.split('-')[-1])
-        return worker.job_class.create(len, args=([1],), connection=worker.connection), queues[0]
-
-    monkeypatch.setattr(worker.queue_class, 'dequeue_any', staticmethod(take_first))
-    for _ in range(18):
-        worker.dequeue_job_and_maintain_ttl(timeout=None)
-    assert turns == ['high', 'high', 'normal', 'high', 'normal', 'low'] * 3
+    conn = Redis()
+    worker = ImageWorker(['images-'+p for p in scheduling.PRIORITIES],
+                         connection=conn, prepare_for_work=False)
+    keys = [q.key for q in worker.queues]
+    assert tuple(keys) == scheduling.QUEUE_KEYS
+    assert scheduling.SLOTS == (1, 1, 2, 1, 2, 3)
+    script = MagicMock(return_value=[keys[0].encode(), b'job-id', 0])
+    monkeypatch.setattr(scheduling, 'scheduler', lambda connection: script)
+    assert worker.queue_class.lpop(keys, None, conn) == (keys[0].encode(), b'job-id')
+    script.return_value = [0]
+    assert worker.queue_class.lpop(keys, None, conn) is None
+    monkeypatch.setattr(module, 'scheduler', lambda connection: script)
+    monkeypatch.setattr(Worker, 'execute_job', MagicMock(side_effect=RuntimeError('failed')))
+    with pytest.raises(RuntimeError):
+        worker.execute_job(MagicMock(id='job-id'), worker.queues[0])
+    script.assert_called_with('finish', 'job-id')
 
 
 def test_retry_only_transient(monkeypatch):
